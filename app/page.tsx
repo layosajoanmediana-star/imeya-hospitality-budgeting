@@ -34,10 +34,28 @@ export default function Home(){
  const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [user,setUser]=useState<any>(null);const [message,setMessage]=useState('');const [units,setUnits]=useState<SBU[]>([]);const [entries,setEntries]=useState<Entry[]>([]);const [busy,setBusy]=useState(false);
  const [tab,setTab]=useState('Overview');const [year,setYear]=useState(2026);const [sbu,setSbu]=useState('ALL');const [version,setVersion]=useState('ORIGINAL_BUDGET');const [lines,setLines]=useState<BudgetLine[]>(BASE_LINES);const [drivers,setDrivers]=useState({rooms:100,days:30,occupancy:65,adr:3500,seats:60,turns:1.5,averageCheck:450,laundryKg:2500,laundryRate:35,commissaryUnits:3000,unitPrice:120,banquet:150000,beverageRatio:30});
  const [inflation,setInflation]=useState(4.5);const [wageIncrease,setWageIncrease]=useState(3);const [utilityIncrease,setUtilityIncrease]=useState(4.5);const [headcount,setHeadcount]=useState(25);const [avgSalary,setAvgSalary]=useState(22000);const [capexName,setCapexName]=useState('');const [capexAmount,setCapexAmount]=useState('');const [capexMonth,setCapexMonth]=useState('1');const [capexItems,setCapexItems]=useState<{name:string;amount:number;month:number}[]>([]);const [importRows,setImportRows]=useState<string[][]>([]);const [workflow,setWorkflow]=useState(['SET UP','REFRESH','BUILD','REVIEW','RELEASE']);const [completed,setCompleted]=useState<string[]>([]);
- const db=()=>supabaseBrowser();
- useEffect(()=>{try{const s=db();s.auth.getUser().then(({data})=>setUser(data.user));const {data:sub}=s.auth.onAuthStateChange((_e,session)=>setUser(session?.user??null));return()=>sub.subscription.unsubscribe()}catch(e:any){setMessage(e.message)}},[]);
- async function signIn(e:FormEvent){e.preventDefault();setBusy(true);setMessage('');try{const {error}=await db().auth.signInWithPassword({email,password});if(error)throw error}catch(x:any){setMessage(x.message)}finally{setBusy(false)}}
- async function signOut(){await db().auth.signOut();setUser(null)}
+ const client = useMemo(() => supabaseBrowser(), []);
+ const db = () => client;
+ useEffect(() => {
+   const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+     setUser(session?.user ?? null);
+   });
+   return () => listener.subscription.unsubscribe();
+ }, [client]);
+ async function signIn(e: FormEvent) {
+   e.preventDefault(); setBusy(true); setMessage('');
+   try {
+     const { data, error } = await client.auth.signInWithPassword({email,password});
+     if (error) throw error;
+     setUser(data.user);
+   } catch (x: any) { setMessage(x.message); }
+   finally { setBusy(false); }
+ }
+ async function signOut() {
+   const { error } = await client.auth.signOut();
+   if (error) { setMessage(error.message); return; }
+   setUser(null);
+ }
  useEffect(()=>{if(!user)return;let alive=true;async function load(){try{const s=db();const [{data:u,error:ue},{data:b,error:be}]=await Promise.all([s.from('sbu_units').select('id,sbu_code,sbu_name,business_type').eq('is_active',true).order('sbu_name'),s.from('budget_entries').select('id,sbu_id,account_code,fiscal_year,period_month,version_type,budget_amount,updated_at').eq('fiscal_year',year).order('updated_at',{ascending:false}).limit(500)]);if(!alive)return;if(ue||be)setMessage(ue?.message||be?.message||'Could not load data');setUnits(u||[]);setEntries(b||[])}catch(e:any){if(alive)setMessage(e.message)}}load();const channel=db().channel('imeya-budget-live').on('postgres_changes',{event:'*',schema:'public',table:'budget_entries'},()=>load()).subscribe();return()=>{alive=false;db().removeChannel(channel)}},[user,year]);
  const driverResults=useMemo(()=>({rooms:drivers.rooms*drivers.days*(drivers.occupancy/100)*drivers.adr,food:drivers.seats*drivers.turns*drivers.days*drivers.averageCheck,laundry:drivers.laundryKg*drivers.laundryRate,commissary:drivers.commissaryUnits*drivers.unitPrice,banquet:drivers.banquet}),[drivers]);
  const revenue=driverResults.rooms+driverResults.food+driverResults.laundry+driverResults.commissary+driverResults.banquet;
